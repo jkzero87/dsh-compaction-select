@@ -76,12 +76,13 @@ export function checkpointSummary(message) {
 /** Model adapter that answers each summarizer call from `script(options)` and records the requests. */
 class ScriptedAdapter extends LlmAdapter {
 	requests = [];
-	constructor(script) {
+	constructor(script, efforts) {
 		super();
 		this.script = script;
+		this.efforts = efforts;
 	}
 	resolveModel(provider, model) {
-		return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: WINDOWS[provider] ?? 65536 } });
+		return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: WINDOWS[provider] ?? 65536 }, ...this.efforts === void 0 ? {} : { reasoning: { efforts: this.efforts.map((id) => ({ id, name: id })) } } });
 	}
 	async *stream(options) {
 		this.requests.push(options);
@@ -129,12 +130,13 @@ export function* reply(kind, options) {
  * @param script - generator of stream chunks per summarizer request.
  * @param traceFile - absolute trace path for this run.
  * @param extraConfig - engine config entries over the profile's (e.g. toolCallRetry).
+ * @param efforts - reasoning effort ids the scripted model declares; omitted, it declares none.
  */
-export function replay(log, cutoffSeq, script, traceFile, extraConfig = {}) {
+export function replay(log, cutoffSeq, script, traceFile, extraConfig = {}, efforts) {
 	const ctx = new Context();
 	void new LlmRuntime(ctx);
 	void new TokenMeter(ctx);
-	const adapter = new ScriptedAdapter(script);
+	const adapter = new ScriptedAdapter(script, efforts);
 	ctx.llm.registerAdapter(Object.keys(WINDOWS), adapter);
 	// Manual compaction checkpoints durability through the session store; the replayed session has none.
 	ctx.provide("sessions");
