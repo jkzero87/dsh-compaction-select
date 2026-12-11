@@ -1,0 +1,20 @@
+// Rebuild the summarizer input of the compaction whose span starts at <seq>. Usage: node build-input.mjs <log.jsonl> <seq> <out.json>
+import fs from "node:fs";
+import { foldSurface, foldRequestHeader, deriveEventMessage, SessionSeq } from "@deepseek-ai/dsh-session";
+import { buildSummarizationInput } from "./plugin-branch.mjs";
+const [, , logPath, seqArg, out] = process.argv;
+const lines = fs.readFileSync(logPath, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const events = lines.slice(1);
+events.forEach((e, i) => { if (e.seq !== i) throw new Error(`seq mismatch at ${i}`); });
+const summaries = events.filter((e) => e.type === "compaction/summary" && e.data.shadowedSeqs[0] === Number(seqArg));
+if (summaries.length === 0) throw new Error(`no compaction whose span starts at ${seqArg}; starts: ${events.filter((e) => e.type === "compaction/summary").map((e) => e.data.shadowedSeqs[0]).join(",")}`);
+const summary = summaries[0];
+const start = events.find((e) => e.type === "compaction/start" && e.data.compactionId === summary.data.compactionId);
+const prefix = events.slice(0, start.seq);
+const fold = foldSurface(prefix, []);
+const session = { requestHeader: () => foldRequestHeader(prefix), surface: { nodes: fold.nodes }, eventAt: (s) => events[s], deriveEventMessage: (ev) => deriveEventMessage(ev, fold.projectedMessages) };
+const shadowedSeqs = summary.data.shadowedSeqs.map((s) => SessionSeq(s));
+const input = buildSummarizationInput(session, shadowedSeqs);
+const diag = summary.data.diagnostics ?? {};
+fs.writeFileSync(out, JSON.stringify({ meta: { log: logPath, sessionId: lines[0].id, compactionSeq: start.seq, nShadowed: shadowedSeqs.length, recordedProvider: summary.data.provider, recordedModel: summary.data.model, recordedEffort: diag.reasoningEffort ?? null, recordedAttempts: diag.attempts, recordedRejections: diag.rejections, recordedTimeMs: summary.time - start.time, maxTokens: summary.data.maxTokens }, input }));
+console.log(out, "msgs", input.messages.length, "tools", input.tools?.length ?? 0, "spanStart", input.spanStartSeq, "recorded", summary.data.model, diag.reasoningEffort, diag.attempts, JSON.stringify(diag.rejections), Math.round((summary.time - start.time) / 1000) + "s");
