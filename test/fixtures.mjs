@@ -128,8 +128,9 @@ export function* reply(kind, options) {
  * @param cutoffSeq - first seq left out (the replayed compaction/start).
  * @param script - generator of stream chunks per summarizer request.
  * @param traceFile - absolute trace path for this run.
+ * @param extraConfig - engine config entries over the profile's (e.g. toolCallRetry).
  */
-export function replay(log, cutoffSeq, script, traceFile) {
+export function replay(log, cutoffSeq, script, traceFile, extraConfig = {}) {
 	const ctx = new Context();
 	void new LlmRuntime(ctx);
 	void new TokenMeter(ctx);
@@ -139,7 +140,7 @@ export function replay(log, cutoffSeq, script, traceFile) {
 	ctx.provide("sessions");
 	ctx.set("sessions", { flush: async () => {} });
 	const session = Session.create(SessionId(log.header.id), log.events.filter((event) => event.seq < cutoffSeq));
-	const engine = new BasicCompactionEngine(ctx, { ...PROFILE_CONFIG, auto: false, traceFile });
+	const engine = new BasicCompactionEngine(ctx, { ...PROFILE_CONFIG, auto: false, traceFile, ...extraConfig });
 	const agent = {
 		session,
 		options: {},
